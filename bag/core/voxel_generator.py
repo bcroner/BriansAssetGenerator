@@ -46,12 +46,12 @@ class TripoSRAdapter:
             if str(self.repo_dir) not in sys.path:
                 sys.path.insert(0, str(self.repo_dir))
             if self.model is None:
-                import types, sys as _sys
-            if "torchmcubes" not in _sys.modules:
-                _m = types.ModuleType("torchmcubes")
-                _m.marching_cubes = lambda *a, **k: None
-                _sys.modules["torchmcubes"] = _m
-            from tsr.system import TSR
+                import types
+                if "torchmcubes" not in sys.modules:
+                    m = types.ModuleType("torchmcubes")
+                    m.marching_cubes = lambda *a, **k: None
+                    sys.modules["torchmcubes"] = m
+                from tsr.system import TSR
                 run_dtype = torch.float32 if self.dispatcher.device.type in ("mps", "cpu") else self.dispatcher.dtype
                 self.model = TSR.from_pretrained(
                     self.repo_id,

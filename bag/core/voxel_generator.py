@@ -1,9 +1,14 @@
 from __future__ import annotations
+import sys
+import subprocess
+from pathlib import Path
 import torch
 import torch.nn as nn
 import numpy as np
 from PIL import Image
 from bag.backends.dispatcher import BackendDispatcher
+
+CACHE_DIR = Path.home() / ".cache" / "brians_asset_generator"
 
 class SparseVoxelField(nn.Module):
     def __init__(self, latent_dim: int = 256, hidden_dim: int = 128):
@@ -20,13 +25,89 @@ class SparseVoxelField(nn.Module):
         z = latent.expand(coords.shape[0], -1)
         return self.coord_net(torch.cat([coords, z], dim=-1))
 
-class VoxelPipeline:
-    def __init__(self, dispatcher: BackendDispatcher):
+class TripoSRAdapter:
+    def __init__(self, dispatcher: BackendDispatcher, repo_id: str = "stabilityai/TripoSR"):
         self.dispatcher = dispatcher
+        self.repo_id = repo_id
+        self.model = None
+        self.repo_dir = CACHE_DIR / "TripoSR_src"
+
+    def is_available(self) -> bool:
+        try:
+            if not self.repo_dir.exists():
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                src_url = "https://github.com" + "/VAST-AI-Research/TripoSR.git"
+                subprocess.run(
+                    ["git", "clone", "--depth", "1", src_url, str(self.repo_dir)],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            if str(self.repo_dir) not in sys.path:
+                sys.path.insert(0, str(self.repo_dir))
+            if self.model is None:
+                from tsr.system import TSR
+                run_dtype = torch.float32 if self.dispatcher.device.type in ("mps", "cpu") else self.dispatcher.dtype
+                self.model = TSR.from_pretrained(
+                    self.repo_id,
+                    config_name="config.yaml",
+                    weight_name="model.ckpt",
+                )
+                self.model.renderer.set_chunk_size(8192 if self.dispatcher.config.memory_tier == "low" else 16384)
+                self.model.to(device=self.dispatcher.device, dtype=run_dtype)
+            return True
+        except Exception as exc:
+            print(f"[BriansAssetGenerator] TripoSR unavailable ({exc}); using built-in SparseVoxelField.")
+            return False
+
+    @torch.no_grad()
+    def predict_volume(self, front_rgba: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+        res = self.dispatcher.config.voxel_resolution
+        dev = self.dispatcher.device
+        run_dtype = torch.float32 if dev.type in ("mps", "cpu") else self.dispatcher.dtype
+
+        bg = Image.new("RGBA", front_rgba.size, (127, 127, 127, 255))
+        comp = Image.alpha_composite(bg, front_rgba).convert("RGB")
+
+        scene_codes = self.model([comp], device=dev)
+        lin = torch.linspace(-0.85, 0.85, res, device=dev, dtype=run_dtype)
+        gx, gy, gz = torch.meshgrid(lin, lin, lin, indexing="ij")
+        coords = torch.stack([gx, gy, gz], dim=-1).reshape(1, -1, 3)
+
+        chunk = 32768 if self.dispatcher.config.memory_tier == "low" else 65536
+        densities, colors = [], []
+        for i in range(0, coords.shape[1], chunk):
+            pts = coords[:, i:i + chunk, :]
+            out = self.model.renderer.query_triplane(self.model.decoder, pts, scene_codes)
+            densities.append(out["density_act"].squeeze(0).squeeze(-1).cpu())
+            colors.append(out["color"].squeeze(0).cpu())
+
+        density_grid = torch.cat(densities, dim=0).reshape(res, res, res).numpy()
+        color_grid = torch.cat(colors, dim=0).reshape(res, res, res, 3).numpy()
+        sdf = 10.0 - density_grid
+
+        if self.dispatcher.config.offload_submodels:
+            self.model.to("cpu")
+            if dev.type == "mps":
+                torch.mps.empty_cache()
+            elif dev.type == "cuda":
+                torch.cuda.empty_cache()
+
+        return sdf, np.clip(color_grid, 0.0, 1.0)
+
+class VoxelPipeline:
+    def __init__(self, dispatcher: BackendDispatcher, use_pretrained: bool = True):
+        self.dispatcher = dispatcher
+        self.use_pretrained = use_pretrained
         self.field = SparseVoxelField()
+        self.triposr = TripoSRAdapter(dispatcher) if use_pretrained else None
 
     @torch.no_grad()
     def views_to_volume(self, views: dict[str, Image.Image], seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+        if self.use_pretrained and self.triposr is not None and self.triposr.is_available():
+            print("[BriansAssetGenerator] Running open-weight stabilityai/TripoSR 3D reconstruction...")
+            return self.triposr.predict_volume(views["front"])
+
         torch.manual_seed(seed)
         res = self.dispatcher.config.voxel_resolution
         dev = self.dispatcher.device

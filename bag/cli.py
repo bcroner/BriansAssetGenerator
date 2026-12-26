@@ -1,3 +1,4 @@
+from __future__ import annotations
 import argparse
 from bag.config import load_or_create_config
 from bag.backends.dispatcher import BackendDispatcher
@@ -14,6 +15,7 @@ def main():
 
     parser.add_argument("--out", default="asset.glb", help="Output .glb file path")
     parser.add_argument("--rig", action="store_true", help="Attach humanoid skeleton & LBS skin weights")
+    parser.add_argument("--offline", action="store_true", help="Use built-in SparseVoxelField without downloading checkpoints")
     parser.add_argument("--platform", choices=["macos_mps", "windows_cuda", "linux_cuda", "cpu"], default=None)
     parser.add_argument("--tier", choices=["low", "medium", "high"], default=None)
     parser.add_argument("--seed", type=int, default=42)
@@ -41,7 +43,8 @@ def main():
         clean_img = prepare_reference_image(args.image)
 
     views = mv.synthesize_orthographic_views(clean_img)
-    sdf, colors = VoxelPipeline(dispatcher).views_to_volume(views, seed=args.seed)
+    pipeline = VoxelPipeline(dispatcher, use_pretrained=not args.offline)
+    sdf, colors = pipeline.views_to_volume(views, seed=args.seed)
     out = extract_and_bake_glb(sdf, colors, args.out, texture_size=cfg.texture_size, auto_rig=args.rig)
     print(f"[BriansAssetGenerator] Exported PBR GLB (Rigged={args.rig}) -> {out}")
 

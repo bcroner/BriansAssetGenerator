@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import uvicorn
@@ -15,8 +16,8 @@ dispatcher = BackendDispatcher(cfg)
 mv_synth = MultiViewSynthesizer(dispatcher)
 
 class GenerateRequest(BaseModel):
-    image_path: str | None = None
-    prompt: str | None = None
+    image_path: Optional[str] = None
+    prompt: Optional[str] = None
     output_path: str = "generated_asset.glb"
     model: str = "triposr"
     auto_rig: bool = False

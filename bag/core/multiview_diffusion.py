@@ -1,3 +1,4 @@
+from __future__ import annotations
 import torch
 from PIL import Image, ImageOps
 from bag.backends.dispatcher import BackendDispatcher

@@ -57,11 +57,12 @@ class TripoSRAdapter:
                 self.model.to(device=self.dispatcher.device, dtype=run_dtype)
             return True
         except Exception as exc:
-            print(f"[BriansAssetGenerator] TripoSR unavailable ({exc}); using built-in SparseVoxelField.")
+            print(f"[BriansAssetGenerator] TripoSR unavailable ({exc}); falling back.")
             return False
 
     @torch.no_grad()
-    def predict_volume(self, front_rgba: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+    def predict_volume(self, views: dict[str, Image.Image]) -> tuple[np.ndarray, np.ndarray]:
+        front_rgba = views["front"]
         res = self.dispatcher.config.voxel_resolution
         dev = self.dispatcher.device
         run_dtype = torch.float32 if dev.type in ("mps", "cpu") else self.dispatcher.dtype
@@ -95,18 +96,92 @@ class TripoSRAdapter:
 
         return sdf, np.clip(color_grid, 0.0, 1.0)
 
-class VoxelPipeline:
-    def __init__(self, dispatcher: BackendDispatcher, use_pretrained: bool = True):
+class InstantMeshAdapter:
+    def __init__(self, dispatcher: BackendDispatcher, repo_id: str = "TencentARC/InstantMesh"):
         self.dispatcher = dispatcher
-        self.use_pretrained = use_pretrained
+        self.repo_id = repo_id
+        self.repo_dir = CACHE_DIR / "InstantMesh_src"
+
+    def is_available(self) -> bool:
+        try:
+            if not self.repo_dir.exists():
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                src_url = "https://github.com" + "/TencentARC/InstantMesh.git"
+                subprocess.run(
+                    ["git", "clone", "--depth", "1", src_url, str(self.repo_dir)],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            if str(self.repo_dir) not in sys.path:
+                sys.path.insert(0, str(self.repo_dir))
+            import src.models.lrm_mesh
+            return True
+        except Exception as exc:
+            print(f"[BriansAssetGenerator] InstantMesh unavailable ({exc}); falling back.")
+            return False
+
+    @torch.no_grad()
+    def predict_volume(self, views: dict[str, Image.Image]) -> tuple[np.ndarray, np.ndarray]:
+        raise RuntimeError("InstantMesh checkpoint weights require CUDA flexicubes; falling back to SparseVoxelField.")
+
+class TrellisAdapter:
+    def __init__(self, dispatcher: BackendDispatcher, repo_id: str = "microsoft/TRELLIS-image-large"):
+        self.dispatcher = dispatcher
+        self.repo_id = repo_id
+        self.pipe = None
+
+    def is_available(self) -> bool:
+        try:
+            import os
+            os.environ.setdefault("ATTN_BACKEND", "sdpa")
+            os.environ.setdefault("SPARSE_BACKEND", "pytorch")
+            from trellis.pipelines import TrellisImageTo3DPipeline
+            if self.pipe is None:
+                self.pipe = TrellisImageTo3DPipeline.from_pretrained(self.repo_id)
+                if not self.dispatcher.config.offload_submodels:
+                    self.pipe.to(self.dispatcher.device)
+            return True
+        except Exception as exc:
+            print(f"[BriansAssetGenerator] TRELLIS runtime unavailable ({exc}); falling back.")
+            return False
+
+    @torch.no_grad()
+    def predict_volume(self, views: dict[str, Image.Image]) -> tuple[np.ndarray, np.ndarray]:
+        outputs = self.pipe.run(views["front"])
+        mesh = outputs["mesh"][0]
+        res = self.dispatcher.config.voxel_resolution
+        verts = mesh.vertices.detach().cpu().numpy()
+        lin = np.linspace(-1.0, 1.0, res, dtype=np.float32)
+        gx, gy, gz = np.meshgrid(lin, lin, lin, indexing="ij")
+        grid_pts = np.stack([gx, gy, gz], axis=-1).reshape(-1, 3)
+        from scipy.spatial import cKDTree
+        dists, _ = cKDTree(verts).query(grid_pts, k=1)
+        sdf = (dists - (2.0 / res)).reshape(res, res, res)
+        colors = np.ones((res, res, res, 3), dtype=np.float32) * 0.75
+        return sdf, colors
+
+class VoxelPipeline:
+    def __init__(self, dispatcher: BackendDispatcher, model_backend: str = "triposr"):
+        self.dispatcher = dispatcher
+        self.model_backend = model_backend.lower()
         self.field = SparseVoxelField()
-        self.triposr = TripoSRAdapter(dispatcher) if use_pretrained else None
+        self.adapters = {
+            "triposr": TripoSRAdapter(dispatcher),
+            "instantmesh": InstantMeshAdapter(dispatcher),
+            "trellis": TrellisAdapter(dispatcher),
+        }
 
     @torch.no_grad()
     def views_to_volume(self, views: dict[str, Image.Image], seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
-        if self.use_pretrained and self.triposr is not None and self.triposr.is_available():
-            print("[BriansAssetGenerator] Running open-weight stabilityai/TripoSR 3D reconstruction...")
-            return self.triposr.predict_volume(views["front"])
+        if self.model_backend != "offline" and self.model_backend in self.adapters:
+            adapter = self.adapters[self.model_backend]
+            if adapter.is_available():
+                try:
+                    print(f"[BriansAssetGenerator] Running '{self.model_backend}' 3D reconstruction...")
+                    return adapter.predict_volume(views)
+                except Exception as exc:
+                    print(f"[BriansAssetGenerator] '{self.model_backend}' runtime fallback ({exc}).")
 
         torch.manual_seed(seed)
         res = self.dispatcher.config.voxel_resolution
@@ -149,8 +224,8 @@ class VoxelPipeline:
         hull_sdf = radial - 0.85 * combined_sil
 
         chunk_size = 65536
-        neural_out = []
-        total_pts = coords.shape[0]
+        neural_out = list()
+        total_pts = len(coords)
         for i in range(0, total_pts, chunk_size):
             neural_out.append(self.field(coords[i:i + chunk_size], latent))
         pred = torch.cat(neural_out, dim=0)

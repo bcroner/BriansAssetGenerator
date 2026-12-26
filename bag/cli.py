@@ -14,8 +14,8 @@ def main():
     group.add_argument("--prompt", help="Text prompt for Text-to-3D generation")
 
     parser.add_argument("--out", default="asset.glb", help="Output .glb file path")
-    parser.add_argument("--rig", action="store_true", help="Attach humanoid skeleton & LBS skin weights")
-    parser.add_argument("--offline", action="store_true", help="Use built-in SparseVoxelField without downloading checkpoints")
+    parser.add_argument("--model", choices=["triposr", "instantmesh", "trellis", "offline"], default="triposr")
+    parser.add_argument("--rig", action="store_true", help="Attach humanoid skeleton and LBS skin weights")
     parser.add_argument("--platform", choices=["macos_mps", "windows_cuda", "linux_cuda", "cpu"], default=None)
     parser.add_argument("--tier", choices=["low", "medium", "high"], default=None)
     parser.add_argument("--seed", type=int, default=42)
@@ -30,7 +30,7 @@ def main():
         overrides.update({"voxel_resolution": 256, "texture_size": 2048, "offload_submodels": False})
 
     cfg = load_or_create_config(overrides)
-    print(f"[BriansAssetGenerator] Platform: {cfg.platform} | Tier: {cfg.memory_tier} | Grid: {cfg.voxel_resolution}^3")
+    print(f"[BriansAssetGenerator] Platform: {cfg.platform} | Tier: {cfg.memory_tier} | Model: {args.model} | Grid: {cfg.voxel_resolution}^3")
 
     dispatcher = BackendDispatcher(cfg)
     mv = MultiViewSynthesizer(dispatcher)
@@ -43,8 +43,7 @@ def main():
         clean_img = prepare_reference_image(args.image)
 
     views = mv.synthesize_orthographic_views(clean_img)
-    pipeline = VoxelPipeline(dispatcher, use_pretrained=not args.offline)
-    sdf, colors = pipeline.views_to_volume(views, seed=args.seed)
+    sdf, colors = VoxelPipeline(dispatcher, model_backend=args.model).views_to_volume(views, seed=args.seed)
     out = extract_and_bake_glb(sdf, colors, args.out, texture_size=cfg.texture_size, auto_rig=args.rig)
     print(f"[BriansAssetGenerator] Exported PBR GLB (Rigged={args.rig}) -> {out}")
 

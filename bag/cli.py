@@ -50,3 +50,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# DDG & BriansDB (.bdb) export support
+from bag.ddg_exporter import compute_ddg_manifold, export_ddg_to_bdb  # noqa: E402,F401

@@ -78,15 +78,15 @@ class TripoSRAdapter:
         scene_codes = self.model([comp], device=dev)
         lin = torch.linspace(-0.85, 0.85, res, device=dev, dtype=run_dtype)
         gx, gy, gz = torch.meshgrid(lin, lin, lin, indexing="ij")
-        coords = torch.stack([gx, gy, gz], dim=-1).reshape(1, -1, 3)
+        coords = torch.stack([gx, gy, gz], dim=-1).reshape(-1, 3)
 
         chunk = 32768 if self.dispatcher.config.memory_tier == "low" else 65536
         densities, colors = [], []
-        for i in range(0, coords.shape[1], chunk):
-            pts = coords[:, i:i + chunk, :]
-            out = self.model.renderer.query_triplane(self.model.decoder, pts, scene_codes)
-            densities.append(out["density_act"].squeeze(0).squeeze(-1).cpu())
-            colors.append(out["color"].squeeze(0).cpu())
+        for i in range(0, coords.shape[0], chunk):
+            pts = coords[i:i + chunk, :]
+            out = self.model.renderer.query_triplane(self.model.decoder, pts, scene_codes[0])
+            densities.append(out["density_act"].squeeze(-1).cpu())
+            colors.append(out["color"].cpu())
 
         density_grid = torch.cat(densities, dim=0).reshape(res, res, res).numpy()
         color_grid = torch.cat(colors, dim=0).reshape(res, res, res, 3).numpy()

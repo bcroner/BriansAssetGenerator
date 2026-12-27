@@ -15,7 +15,8 @@ def main():
 
     parser.add_argument("--out", default="asset.glb", help="Output .glb file path")
     parser.add_argument("--model", choices=["triposr", "instantmesh", "trellis", "offline"], default="triposr")
-    parser.add_argument("--rig", action="store_true", help="Attach humanoid skeleton and LBS skin weights")
+    parser.add_argument("--rig", action="store_true", help="Attach skeleton and Walk/Idle animations")
+    parser.add_argument("--rig-type", choices=["humanoid", "quadruped", "prop"], default="humanoid")
     parser.add_argument("--platform", choices=["macos_mps", "windows_cuda", "linux_cuda", "cpu"], default=None)
     parser.add_argument("--tier", choices=["low", "medium", "high"], default=None)
     parser.add_argument("--seed", type=int, default=42)
@@ -44,7 +45,7 @@ def main():
 
     views = mv.synthesize_orthographic_views(clean_img)
     sdf, colors = VoxelPipeline(dispatcher, model_backend=args.model).views_to_volume(views, seed=args.seed)
-    out = extract_and_bake_glb(sdf, colors, args.out, texture_size=cfg.texture_size, auto_rig=args.rig)
+    out = extract_and_bake_glb(sdf, colors, args.out, texture_size=cfg.texture_size, auto_rig=args.rig, rig_type=args.rig_type)
     print(f"[BriansAssetGenerator] Exported PBR GLB (Rigged={args.rig}) -> {out}")
 
 if __name__ == "__main__":

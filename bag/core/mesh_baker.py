@@ -12,6 +12,7 @@ def extract_and_bake_glb(
     output_path: str,
     texture_size: int = 1024,
     auto_rig: bool = False,
+    rig_type: str = "humanoid",
 ):
     res = sdf.shape[0]
     level = 0.0
@@ -48,6 +49,6 @@ def extract_and_bake_glb(
     mesh.export(output_path)
 
     if auto_rig:
-        inject_gltf_skin_and_animations(output_path, remapped_verts)
+        inject_gltf_skin_and_animations(output_path, remapped_verts, rig_type=rig_type)
 
     return output_path

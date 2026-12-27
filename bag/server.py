@@ -21,6 +21,7 @@ class GenerateRequest(BaseModel):
     output_path: str = "generated_asset.glb"
     model: str = "triposr"
     auto_rig: bool = False
+    rig_type: str = "humanoid"
     seed: int = 42
 
 @app.get("/health")
@@ -41,7 +42,7 @@ def generate_asset(req: GenerateRequest):
     views = mv_synth.synthesize_orthographic_views(clean_img)
     pipeline = VoxelPipeline(dispatcher, model_backend=req.model)
     sdf, colors = pipeline.views_to_volume(views, seed=req.seed)
-    out = extract_and_bake_glb(sdf, colors, req.output_path, texture_size=cfg.texture_size, auto_rig=req.auto_rig)
+    out = extract_and_bake_glb(sdf, colors, req.output_path, texture_size=cfg.texture_size, auto_rig=req.auto_rig, rig_type=req.rig_type)
     return {"status": "completed", "glb_path": out, "model": req.model, "auto_rigged": req.auto_rig}
 
 def start():

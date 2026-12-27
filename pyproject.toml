@@ -18,6 +18,7 @@ dependencies = [
     "scipy>=1.11.0",
     "scikit-image>=0.22.0",
     "trimesh>=4.4.0",
+    "pygltflib>=1.16.0",
     "xatlas>=0.0.9",
     "rembg>=2.0.57",
     "onnxruntime>=1.18.0",

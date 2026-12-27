@@ -1,9 +1,10 @@
+from __future__ import annotations
 import numpy as np
 import trimesh
 import xatlas
 from PIL import Image
 from skimage.measure import marching_cubes
-from bag.rigging.auto_rigger import attach_rig_metadata
+from bag.rigging.auto_rigger import inject_gltf_skin_and_animations
 
 def extract_and_bake_glb(
     sdf: np.ndarray,
@@ -44,9 +45,9 @@ def extract_and_bake_glb(
         visual=trimesh.visual.TextureVisuals(uv=uvs, material=material),
         process=False,
     )
+    mesh.export(output_path)
 
     if auto_rig:
-        mesh = attach_rig_metadata(mesh)
+        inject_gltf_skin_and_animations(output_path, remapped_verts)
 
-    mesh.export(output_path)
     return output_path

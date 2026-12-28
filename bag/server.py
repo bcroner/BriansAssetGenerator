@@ -1,4 +1,5 @@
 from __future__ import annotations
+from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -19,6 +20,8 @@ class GenerateRequest(BaseModel):
     image_path: Optional[str] = None
     prompt: Optional[str] = None
     output_path: str = "generated_asset.glb"
+    export_bdb: bool = False
+    bdb_output_path: Optional[str] = None
     model: str = "triposr"
     auto_rig: bool = False
     rig_type: str = "humanoid"
@@ -33,6 +36,12 @@ def generate_asset(req: GenerateRequest):
     if not req.image_path and not req.prompt:
         raise HTTPException(status_code=400, detail="Provide either image_path or prompt.")
 
+    bdb_path = None
+    if req.bdb_output_path:
+        bdb_path = req.bdb_output_path
+    elif req.export_bdb:
+        bdb_path = str(Path(req.output_path).with_suffix(".bdb"))
+
     if req.prompt:
         raw_img = mv_synth.prompt_to_concept(req.prompt, seed=req.seed)
         clean_img = prepare_reference_image(raw_img)
@@ -42,8 +51,22 @@ def generate_asset(req: GenerateRequest):
     views = mv_synth.synthesize_orthographic_views(clean_img)
     pipeline = VoxelPipeline(dispatcher, model_backend=req.model)
     sdf, colors = pipeline.views_to_volume(views, seed=req.seed)
-    out = extract_and_bake_glb(sdf, colors, req.output_path, texture_size=cfg.texture_size, auto_rig=req.auto_rig, rig_type=req.rig_type)
-    return {"status": "completed", "glb_path": out, "model": req.model, "auto_rigged": req.auto_rig}
+    out = extract_and_bake_glb(
+        sdf,
+        colors,
+        req.output_path,
+        texture_size=cfg.texture_size,
+        auto_rig=req.auto_rig,
+        rig_type=req.rig_type,
+        bdb_output_path=bdb_path,
+    )
+    return {
+        "status": "completed",
+        "glb_path": out,
+        "bdb_path": bdb_path,
+        "model": req.model,
+        "auto_rigged": req.auto_rig,
+    }
 
 def start():
     uvicorn.run(app, host="127.0.0.1", port=8420)

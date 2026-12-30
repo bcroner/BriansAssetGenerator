@@ -1,0 +1,28 @@
+data_1010928
+_chemical_name_mineral 'Calcite'
+_chemical_formula_sum 'C Ca O3'
+_cell_length_a 4.9896
+_cell_length_b 4.9896
+_cell_length_c 17.0610
+_cell_angle_alpha 90.0
+_cell_angle_beta 90.0
+_cell_angle_gamma 120.0
+loop_
+_space_group_symop_operation_xyz
+'x, y, z'
+'-y, x-y, z'
+'-x+y, -x, z'
+'x+2/3, y+1/3, z+1/3'
+'-y+2/3, x-y+1/3, z+1/3'
+'-x+y+2/3, -x+1/3, z+1/3'
+'x+1/3, y+2/3, z+2/3'
+'-y+1/3, x-y+2/3, z+2/3'
+'-x+y+1/3, -x+2/3, z+2/3'
+loop_
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Ca 0.0000 0.0000 0.0000
+C  0.0000 0.0000 0.2500
+O  0.2570 0.0000 0.2500

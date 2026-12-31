@@ -13,6 +13,7 @@ Tri = Tuple[int, int, int]
 
 BDB_DDG_MAGIC = 0x31424442  # "BDB1"
 STREAM_TYPE_DDG_MANIFOLD = 0x0044
+BDB_FLAG_ATOMIC_NUMBERS = 0x0004
 
 def _sub(a: Vec3, b: Vec3) -> Vec3:
     return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
@@ -80,7 +81,7 @@ def compute_ddg_manifold(vertices: Sequence[Vec3], faces: Sequence[Tri]) -> Dict
         "mean_curvature": mean_curvature,
     }
 
-def export_ddg_to_bdb(manifold: Dict[str, object], out_path: str) -> bytes:
+def export_ddg_to_bdb(manifold: Dict[str, object], out_path: str, atomic_numbers: Sequence[int] = ()) -> bytes:
     verts: List[Vec3] = manifold["vertices"]  # type: ignore[assignment]
     faces: List[Tri] = manifold["faces"]  # type: ignore[assignment]
     edges: List[Tuple[int, int, float]] = manifold["cotan_edges"]  # type: ignore[assignment]
@@ -95,11 +96,14 @@ def export_ddg_to_bdb(manifold: Dict[str, object], out_path: str) -> bytes:
         bmin = bmax = (0.0, 0.0, 0.0)
 
     # Matches BdbDdgHeader in BWGFGraphics/include/ddg_bdb_adapter.hpp (44 bytes)
+    z_list = list(atomic_numbers) if atomic_numbers else list(manifold.get("atomic_numbers", []))  # type: ignore[arg-type]
+    has_z = (len(z_list) == len(verts) and len(verts) > 0)
+    flags = 0x0003 | (BDB_FLAG_ATOMIC_NUMBERS if has_z else 0)
     header = struct.pack(
         "<IHHIII6f",
         BDB_DDG_MAGIC,
         STREAM_TYPE_DDG_MANIFOLD,
-        0x0003,
+        flags,
         len(verts),
         len(faces),
         len(edges),
@@ -117,6 +121,8 @@ def export_ddg_to_bdb(manifold: Dict[str, object], out_path: str) -> bytes:
     for u, v, w in edges:
         chunks.append(struct.pack("<IIf", u, v, w))
 
+    if has_z:
+        chunks.append(struct.pack(f"<{len(z_list)}B", *[max(0, min(255, int(z))) for z in z_list]))
     blob = b"".join(chunks)
     with open(out_path, "wb") as f_out:
         f_out.write(blob)

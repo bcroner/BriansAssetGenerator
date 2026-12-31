@@ -7,12 +7,12 @@ on:
     branches: [ main ]
 
 jobs:
-  build-and-smoke-test:
+  test:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-        python-version: ["3.11"]
+        os: [macos-latest, ubuntu-24.04, windows-latest]
+        python-version: ["3.9", "3.13"]
 
     runs-on: ${{ matrix.os }}
 
@@ -23,12 +23,31 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # Before installing anything: BriansGameEngine runs this script with a bare python3
+      - name: CIF importer with the standard library only
+        run: python bag/cif_importer.py samples_cif/rutile_tio2.cif rutile.bdb 2 2 2
+
+      - name: Install CPU-only torch (Linux)
+        if: runner.os == 'Linux'
+        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install package
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
+          pip install -e ".[test]"
 
-      - name: Run Synthetic GLB + Auto-Rig Smoke Test
-        run: |
-          python -c "import numpy as np; from bag.core.mesh_baker import extract_and_bake_glb; lin = np.linspace(-1, 1, 32); x, y, z = np.meshgrid(lin, lin, lin, indexing='ij'); sdf = np.sqrt(x**2 + y**2 + z**2) - 0.5; colors = np.ones((32, 32, 32, 3), dtype=np.float32) * 0.8; print('Smoke test passed:', extract_and_bake_glb(sdf, colors, 'ci_test.glb', texture_size=256, auto_rig=True))"
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Command line, end to end
+        run: bag --image sample_concept.png --model offline --tier low --rig --bdb --out ci_test.glb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: |
+            ci_test.glb
+            ci_test.bdb

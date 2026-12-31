@@ -1,8 +1,11 @@
 """
 Crystallographic Unit-Cell & Supercell Manifold Generator (BDB1 + Per-Vertex Atomic Numbers Z)
 """
-import math, os
-from typing import List, Tuple
+import argparse
+import math
+import os
+from typing import List, Optional, Sequence, Tuple
+
 from bag.ddg_exporter import Vec3, Tri, compute_ddg_manifold, export_ddg_to_bdb
 
 def _add_octahedron(verts: List[Vec3], faces: List[Tri], z_tags: List[int], center: Vec3, r: float, z_num: int) -> None:
@@ -40,6 +43,8 @@ def _add_bond_prism(verts: List[Vec3], faces: List[Tri], z_tags: List[int], p0: 
         kn = (k + 1) % 3
         a0, a1, b0, b1 = base + 2*k, base + 2*k + 1, base + 2*kn, base + 2*kn + 1
         faces.extend([(a0, b0, b1), (a0, b1, a1)])
+    # End caps, so every strut is a closed surface and its curvature is defined at the rims
+    faces.extend([(base, base + 4, base + 2), (base + 1, base + 3, base + 5)])
 
 def build_zncl2_network():
     v, f, z = [], [], []
@@ -165,5 +170,13 @@ def export_all_crystals(out_dir: str) -> None:
         export_ddg_to_bdb(m, out_path, atomic_numbers=z_tags)
         print(f"[BriansAssetGenerator] Exported {fname} | Verts={len(verts)} | Z_Tags={len(z_tags)} (flag 0x0004)")
 
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    engine_dir = os.path.expanduser("~/Documents/GitHub/BriansGameEngine/Sandbox/Crystals")
+    parser = argparse.ArgumentParser(prog="bag-crystals", description="Write the built-in crystal set as .bdb archives")
+    parser.add_argument("out_dir", nargs="?", default=engine_dir if os.path.isdir(engine_dir) else "crystals")
+    export_all_crystals(parser.parse_args(argv).out_dir)
+    return 0
+
+
 if __name__ == "__main__":
-    export_all_crystals(os.path.expanduser("~/Documents/GitHub/BriansGameEngine/Sandbox/Crystals"))
+    raise SystemExit(main())

@@ -48,7 +48,8 @@ def _quat_euler_y(rad: float) -> list[float]:
 
 def _segment_distance(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
     ab = b - a
-    t = np.clip(((points - a) @ ab) / max(float(ab @ ab), 1e-12), 0.0, 1.0)
+    # einsum rather than @: NumPy's Accelerate matmul on Apple Silicon emits false overflow warnings
+    t = np.clip(np.einsum("ij,j->i", points - a, ab) / max(float(np.sum(ab * ab)), 1e-12), 0.0, 1.0)
     return np.linalg.norm(points - (a + t[:, None] * ab), axis=1)
 
 
@@ -90,7 +91,7 @@ def _legs_fused(vertices: np.ndarray, side: np.ndarray) -> bool:
     True when feet straddle the body's centre plane, as they do in a shape inflated from a side view.
     Left and right leg bones then share the same legs, and opposite swings would tear them apart.
     """
-    across = vertices @ side
+    across = np.einsum("ij,j->i", vertices, side)
     height = vertices[:, 1] - vertices[:, 1].min()
     feet = across[height < 0.15 * np.ptp(vertices[:, 1])]
     middle = 0.5 * (across.min() + across.max())

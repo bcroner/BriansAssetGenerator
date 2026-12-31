@@ -6,7 +6,7 @@ and Linux (CUDA or ROCm), and on plain CPUs.
 
 ## Quick start
 
-Python 3.10 or newer.
+Python 3.9 to 3.14. (3.15 is too new: onnxruntime has no builds for it yet.)
 
 ```
 pip install -e .

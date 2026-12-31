@@ -7,7 +7,7 @@ name = "brians-asset-generator"
 dynamic = ["version"]
 description = "Cross-platform 3D asset generator for macOS (MPS), Windows, and Linux."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.9,<3.15"  # onnxruntime has no 3.15 builds yet
 license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "bcroner" }]
 dependencies = [
@@ -20,7 +20,8 @@ dependencies = [
     "trimesh>=4.4.0",
     "pygltflib>=1.16.0",
     "xatlas>=0.0.9",
-    "fast-simplification>=0.1.7",
+    "fast-simplification>=0.1.8,<0.1.13; python_version < '3.10'",  # later ones need 3.10 but do not say so
+    "fast-simplification>=0.1.8; python_version >= '3.10'",
     "rembg>=2.0.57",
     "onnxruntime>=1.18.0",
     "fastapi>=0.115.0",
